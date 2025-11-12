@@ -1,0 +1,158 @@
+from flask import Flask, render_template, request
+import json, random, os
+from telegram import Update
+from telegram.ext import Application, CommandHandler, CallbackContext
+
+app = Flask(__name__)
+
+BOT_TOKEN = "8533063334:AAGIck4aBtlZC26bcU3n8PsB_EXNly5ZiJw"
+ADMIN_USERNAME = "@Komodini"
+
+DATA_FILE = "data.json"
+
+ADS_LINKS = [
+    # Monetag
+    "https://otieu.com/4/10150168",
+    "https://otieu.com/4/10150178",
+    "https://otieu.com/4/10150179",
+    # Adsterra
+    "https://www.effectivegatecpm.com/zwxz3h4er9?key=ec0a2c209257d6ded0541cc43b934056",
+    "https://www.effectivegatecpm.com/ymehj25w71?key=eeb2838dc89c7a7367e575755c786095",
+    "https://www.effectivegatecpm.com/wctesua7e?key=d15c3534cb410204825f75c277b9db50",
+    "https://www.effectivegatecpm.com/eux1r7yb?key=4530095e7eeb5368a4a253d94e76be24",
+    # Adexra
+    "https://adexora.my.id/dl/90Lla82veMr8",
+    "https://adexora.my.id/dl/VKMJtNZiL9ueB1S",
+    "https://adexora.my.id/dl/8rRD9bsX3z6",
+    "https://adexora.my.id/dl/HqlZKSvjmpw"
+]
+
+# ------------------- Helper Functions ------------------- #
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {"users": {}, "withdraws": []}
+    with open(DATA_FILE, "r") as f:
+        return json.load(f)
+
+def save_data(data):
+    with open(DATA_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+
+# ------------------- Bot Commands ------------------- #
+async def start(update: Update, context: CallbackContext):
+    user_id = str(update.message.from_user.id)
+    data = load_data()
+    if user_id not in data["users"]:
+        data["users"][user_id] = {"balance": 0, "ref": 0, "ads_seen": 0}
+        save_data(data)
+    await update.message.reply_text(
+        "👋 হ্যালো! স্বাগতম Rifat Earn Bot-এ!\n\n"
+        "🎯 প্রতি অ্যাড দেখলে: ১ টাকা\n"
+        "👥 রেফার করলে: ৫ টাকা\n"
+        "💸 ৫০০ টাকা হলে উইথড্র করা যাবে\n\n"
+        "👉 /watchad দিয়ে এড দেখো\n👉 /balance দিয়ে ব্যালান্স দেখো\n👉 /withdraw দিয়ে উইথড্র দাও\n👉 /refer দিয়ে রেফার লিংক নাও"
+    )
+
+async def watchad(update: Update, context: CallbackContext):
+    user_id = str(update.message.from_user.id)
+    data = load_data()
+
+    if user_id not in data["users"]:
+        await update.message.reply_text("⚠️ আগে /start দিয়ে শুরু করো।")
+        return
+
+    ad_link = random.choice(ADS_LINKS)
+    data["users"][user_id]["balance"] += 1
+    data["users"][user_id]["ads_seen"] += 1
+    save_data(data)
+
+    await update.message.reply_text(
+        f"🎬 নিচের লিংকে গিয়ে এড দেখো 👇\n{ad_link}\n\n✅ তুমি ১ টাকা পেয়েছো!"
+    )
+
+async def balance(update: Update, context: CallbackContext):
+    user_id = str(update.message.from_user.id)
+    data = load_data()
+
+    if user_id not in data["users"]:
+        await update.message.reply_text("⚠️ আগে /start দিয়ে শুরু করো।")
+        return
+
+    bal = data["users"][user_id]["balance"]
+    await update.message.reply_text(f"💰 তোমার বর্তমান ব্যালান্স: {bal} টাকা")
+
+async def refer(update: Update, context: CallbackContext):
+    user_id = str(update.message.from_user.id)
+    link = f"https://t.me/{context.bot.username}?start={user_id}"
+    await update.message.reply_text(
+        f"👥 রেফার করে আয় করো!\n\nতোমার রেফার লিংক:\n{link}\n\nপ্রতি রেফারে ৫ টাকা!"
+    )
+
+async def withdraw(update: Update, context: CallbackContext):
+    user_id = str(update.message.from_user.id)
+    username = update.message.from_user.username or "Unknown"
+    data = load_data()
+
+    if user_id not in data["users"]:
+        await update.message.reply_text("⚠️ আগে /start দিয়ে শুরু করো।")
+        return
+
+    balance = data["users"][user_id]["balance"]
+    if balance < 500:
+        await update.message.reply_text("❌ অন্তত ৫০০ টাকা হলে উইথড্র দিতে পারবে।")
+        return
+
+    data["withdraws"].append({"user": username, "amount": balance})
+    data["users"][user_id]["balance"] = 0
+    save_data(data)
+    await update.message.reply_text("✅ উইথড্র রিকোয়েস্ট পাঠানো হয়েছে। Admin Review এর অপেক্ষা করো।")
+
+async def admin(update: Update, context: CallbackContext):
+    username = f"@{update.message.from_user.username}" if update.message.from_user.username else "Unknown"
+    if username != ADMIN_USERNAME:
+        await update.message.reply_text("❌ তুমি Admin নও।")
+        return
+
+    data = load_data()
+    text = "📋 Pending Withdraws:\n\n"
+    for w in data["withdraws"]:
+        text += f"👤 {w['user']} — 💸 {w['amount']} টাকা\n"
+    if not data["withdraws"]:
+        text = "✅ এখন কোনো পেন্ডিং উইথড্র নেই।"
+
+    await update.message.reply_text(text)
+
+# ------------------- Flask ------------------- #
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+def run_bot():
+    app_bot = Application.builder().token(BOT_TOKEN).build()
+    app_bot.add_handler(CommandHandler("start", start))
+    app_bot.add_handler(CommandHandler("watchad", watchad))
+    app_bot.add_handler(CommandHandler("balance", balance))
+    app_bot.add_handler(CommandHandler("refer", refer))
+    app_bot.add_handler(CommandHandler("withdraw", withdraw))
+    app_bot.add_handler(CommandHandler("admin", admin))
+    app_bot.run_polling()
+
+if __name__ == "__main__":
+    run_bot()
+    flask
+python-telegram-bot==20.3
+{
+  "users": {},
+  "withdraws": []
+}
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Rifat Earn Bot</title>
+</head>
+<body style="text-align:center;font-family:sans-serif;">
+  <h2>👋 Welcome to Rifat Earn Bot</h2>
+  <p>এখানে অ্যাড দেখো, রেফার করো, টাকা আয় করো!</p>
+  <a href="https://t.me/RifatEarnBot" target="_blank">👉 টেলিগ্রামে বট ওপেন করো</a>
+</body>
+</html>
